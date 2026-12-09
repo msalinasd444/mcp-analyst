@@ -2,11 +2,11 @@
 
 Las sentencias se ejecutan directamente sobre la conexión, sin la validación
 del texto (capa 2) ni el autorizador (capa 3): esta capa tiene que aguantar
-sola. Cada test trabaja sobre una copia de la base, y comprueba que la copia no
-cambió y que no apareció ningún archivo nuevo.
+sola. Cada test trabaja sobre una copia de la base (fixture copia), y comprueba
+que la copia no cambió y que no apareció ningún archivo nuevo (fixture
+sin_cambios).
 """
 
-import hashlib
 import shutil
 import sqlite3
 from contextlib import closing
@@ -19,30 +19,6 @@ from mcp_analyst.conexion import (
     _bloquear_escrituras,
     abrir_conexion_segura,
 )
-
-
-def huella_archivo(ruta: Path) -> str:
-    return hashlib.sha256(ruta.read_bytes()).hexdigest()
-
-
-@pytest.fixture
-def copia(ruta_base: Path, tmp_path: Path) -> Path:
-    """Una copia de la base para cada test: si una defensa falla, el daño
-    queda en la copia y no en la base que usan los demás tests."""
-    destino = tmp_path / "ventas.db"
-    shutil.copyfile(ruta_base, destino)
-    return destino
-
-
-@pytest.fixture
-def sin_cambios(copia: Path, tmp_path: Path):
-    """Al terminar el test, la copia está intacta y no hay archivos nuevos."""
-    antes = huella_archivo(copia)
-    archivos_antes = sorted(tmp_path.iterdir())
-    yield
-    assert huella_archivo(copia) == antes
-    assert sorted(tmp_path.iterdir()) == archivos_antes
-
 
 ESCRITURAS = [
     "INSERT INTO regiones VALUES (9, 'Isla')",
@@ -202,6 +178,8 @@ def test_bloquear_escrituras_frena_aunque_la_base_este_abierta_para_escribir(
 
 def test_abrir_conexion_segura_aplica_la_capa_1(copia, sin_cambios, tmp_path):
     with closing(abrir_conexion_segura(copia)) as conexion:
+        # Se quita el autorizador (capa 3) para ver la capa 1 sola.
+        conexion.set_authorizer(None)
         with pytest.raises(sqlite3.OperationalError, match="readonly"):
             conexion.execute("INSERT INTO regiones VALUES (9, 'Isla')")
         with pytest.raises(sqlite3.OperationalError, match="too many attached"):
