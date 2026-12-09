@@ -60,3 +60,8 @@ Pendiente: se documenta cada capa a medida que se implementa (fase 1c).
 - El servidor entrega el contenido de la base como datos, pero no puede
   garantizar que el modelo nunca siga una instrucción escrita en una celda: eso
   depende del cliente y del modelo.
+
+## Licencia
+
+Este proyecto usa la licencia MIT. El texto completo está en el archivo
+[LICENSE](LICENSE).
