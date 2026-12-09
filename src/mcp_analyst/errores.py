@@ -23,6 +23,7 @@ from mcp_analyst.conexion import (
     LIMITE_MEMORIA_BYTES,
     PLAZO_SEGUNDOS,
 )
+from mcp_analyst.escapado import escapar
 
 MENSAJE_SOLO_LECTURA = (
     "Solo se permiten consultas de lectura: el motor bloqueó una operación de "
@@ -96,10 +97,10 @@ class ConsultaFallida(Exception):
     """Una consulta que no se pudo responder.
 
     str() es el mensaje para el modelo: nuestro, claro, sin rutas internas ni
-    trazas. detalle_sqlite, si no es None, es el mensaje de SQLite sin tocar
-    (solo cortado): puede traer datos de la base, y la capa 6 le aplica el
-    mismo tratamiento que a una celda. Va separado para que nadie lo muestre
-    sin ese tratamiento por mostrar str() del error.
+    trazas. detalle_sqlite, si no es None, es el mensaje de SQLite escapado y
+    cortado como una celda (capa 6): puede traer datos de la base, y la
+    presentación lo marca como dato. Va separado para que nadie lo muestre
+    sin esa marca por mostrar str() del error.
     """
 
     def __init__(self, mensaje: str, detalle_sqlite: str | None = None) -> None:
@@ -117,6 +118,8 @@ def traducir_error(error: sqlite3.Error | MemoryError) -> ConsultaFallida:
     for principio, traduccion in PRINCIPIOS_DE_MENSAJES.items():
         if mensaje.startswith(principio):
             return ConsultaFallida(traduccion)
-    if len(mensaje) > LIMITE_CARACTERES_MENSAJE:
-        mensaje = mensaje[:LIMITE_CARACTERES_MENSAJE] + " [mensaje cortado]"
-    return ConsultaFallida(MENSAJE_ERROR_DE_SQLITE, detalle_sqlite=mensaje)
+    # Capa 6: escapado como una celda, antes de cortarlo.
+    detalle, cortado = escapar(mensaje, LIMITE_CARACTERES_MENSAJE)
+    if cortado:
+        detalle += " [mensaje cortado]"
+    return ConsultaFallida(MENSAJE_ERROR_DE_SQLITE, detalle_sqlite=detalle)

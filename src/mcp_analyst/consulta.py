@@ -25,6 +25,7 @@ from typing import Literal
 
 from mcp_analyst.conexion import abrir_conexion_segura
 from mcp_analyst.errores import MENSAJE_INTERNO, ConsultaFallida, traducir_error
+from mcp_analyst.escapado import escapar
 from mcp_analyst.validacion import ConsultaRechazada, validar_consulta
 
 logger = logging.getLogger(__name__)
@@ -44,8 +45,9 @@ class Resultado:
     corte_de_filas dice por qué faltan filas: "filas" si la consulta tenía más
     de LIMITE_FILAS, "caracteres" si la fila siguiente pasaba de
     LIMITE_CARACTERES_TOTAL, o None si están todas. Los nombres de columna y
-    las celdas de texto se cortan a LIMITE_CARACTERES_POR_CELDA; sus posiciones
-    quedan en nombres_truncados (columna) y celdas_truncadas (fila, columna).
+    las celdas de texto llegan escapados (capa 6) y cortados a
+    LIMITE_CARACTERES_POR_CELDA; sus posiciones quedan en nombres_truncados
+    (columna) y celdas_truncadas (fila, columna).
     """
 
     columnas: tuple[str, ...]
@@ -146,16 +148,19 @@ def _acotar(nombres: list[str], filas: Iterable[tuple]) -> Resultado:
 
 
 def _acotar_celda(valor: Valor | bytes) -> tuple[Valor, bool]:
-    """Corta un texto a LIMITE_CARACTERES_POR_CELDA y describe un BLOB.
+    """Escapa y corta un texto a LIMITE_CARACTERES_POR_CELDA, y describe un BLOB.
 
-    Un BLOB llega como "<BLOB de N bytes>", sin su contenido: si el modelo lo
-    necesita, puede pedir hex(columna), que llega como texto y se corta como
-    cualquier otra celda. Devuelve el valor y si se cortó.
+    El texto se escapa antes de cortarlo (capa 6): el límite se mide sobre lo
+    que el modelo va a ver, y un texto lleno de caracteres invisibles no puede
+    multiplicar su tamaño al escaparse. Un BLOB llega como "<BLOB de N
+    bytes>", sin su contenido: si el modelo lo necesita, puede pedir
+    hex(columna), que llega como texto y se corta como cualquier otra celda.
+    Devuelve el valor y si se cortó.
     """
     if isinstance(valor, bytes):
         return f"<BLOB de {len(valor)} bytes>", False
-    if isinstance(valor, str) and len(valor) > LIMITE_CARACTERES_POR_CELDA:
-        return valor[:LIMITE_CARACTERES_POR_CELDA], True
+    if isinstance(valor, str):
+        return escapar(valor, LIMITE_CARACTERES_POR_CELDA)
     return valor, False
 
 

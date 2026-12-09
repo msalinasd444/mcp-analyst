@@ -159,8 +159,11 @@ def test_un_mensaje_de_sqlite_con_datos_de_la_base_no_llega_en_el_mensaje(
     error = fallo(ruta_base, sql)
     assert str(error) == MENSAJE_ERROR_DE_SQLITE
     assert NOTA_HOSTIL not in str(error)
-    # Va entera en el detalle, para que la capa 6 la trate como una celda.
-    assert error.detalle_sqlite == f"bad JSON path: '{NOTA_HOSTIL}'"
+    # Va entera en el detalle, escapada como una celda (capa 6): el
+    # chr(0x2028) de la nota llega como un escape visible de seis caracteres.
+    nota_escapada = NOTA_HOSTIL.replace(chr(0x2028), "\\u2028")
+    assert error.detalle_sqlite == f"bad JSON path: '{nota_escapada}'"
+    assert chr(0x2028) not in error.detalle_sqlite
 
 
 @pytest.mark.parametrize("nombre", ["not authorized", "interrupted"])
