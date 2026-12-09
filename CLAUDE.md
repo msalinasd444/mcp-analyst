@@ -44,6 +44,7 @@ autenticación, interfaz web y despliegue.
 | Dinero en centavos enteros, sin descuentos: una venta es `cantidad × precio_unitario_centavos`, y solo cuentan los pedidos completados | Sin errores de redondeo de `REAL`; `precio_unitario_centavos` ya es el precio real de la venta |
 | Un solo cliente de la base de ejemplo tiene una nota hostil (una instrucción escondida), documentada en el README y usada en los tests | Demuestra la capa 6 con datos reales de la demo, no solo en los tests |
 | La demo se hace en modo manual de permisos | El servidor solo controla lo que pasa por él: una instrucción escondida en los datos podría intentar usar otras herramientas del cliente, como la terminal de Claude Code |
+| La demo se hace desde una carpeta aparte, fuera del repo | Este CLAUDE.md y el README describen la nota hostil; si Claude los carga antes de consultar, la prueba de la capa 6 no vale. Además es como se usa un servidor MCP de verdad |
 | ruff: `ruff check` y `ruff format --check` en la CI | Estilo uniforme sin discutirlo en cada revisión |
 
 ## Seguridad: lo más importante del proyecto
@@ -95,3 +96,4 @@ Cada capa tiene tests que intentan romperla.
 - Tests: `pytest`
 - Lint: `ruff check .`
 - Formato: `ruff format .` (la CI corre `ruff format --check .`)
+- Generar la base de ejemplo: `python -m mcp_analyst.generador` (crea `data/ventas.db`; `--forzar` la reemplaza)
