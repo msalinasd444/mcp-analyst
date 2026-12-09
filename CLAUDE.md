@@ -32,6 +32,19 @@ autenticación, interfaz web y despliegue.
 | Transporte stdio | El servidor corre en local y lo usa Claude Code como cliente |
 | `sqlite3` de la biblioteca estándar, sin ORM | El SQL queda a la vista y se puede explicar |
 | Solo datos ficticios | Nunca datos reales de personas ni de empresas |
+| Una sola función pública, `abrir_conexion_segura(ruta)`, que aplica todas las capas, sin parámetros para desactivarlas | Ningún código puede abrir una conexión con la seguridad apagada. Cada capa vive en su propia función interna (`_abrir_solo_lectura`, `_aplicar_limites`, `_instalar_autorizador`...) y los tests prueban cada una llamándola directamente |
+| Una conexión nueva por consulta, cerrada con `try/finally` | El plazo y el progress handler de una consulta no se mezclan con los de otra |
+| Tokenizador propio para validar el texto del SQL | Sin dependencias, y se puede explicar línea por línea |
+| `REPLACE` está prohibida solo si el siguiente token significativo no es `(` | `replace()` también es una función de lectura (`SELECT replace(nombre, 'a', 'b')`) |
+| `END` queda fuera de la lista negra | Aparece en `CASE WHEN ... END`, que es una lectura normal. Un `END` al principio de la sentencia ya lo rechaza la regla del primer token |
+| El autorizador permite `SQLITE_PRAGMA` solo para `table_info`, `index_list` y `foreign_key_list`; todos los demás pragmas se niegan | Son pragmas de consulta, sin efectos. Como no hay conexiones sin seguridad, `describir_tabla` (fase 2) los necesita a través del mismo autorizador. Tests: se acepta `SELECT * FROM pragma_table_info('pedidos')`; se rechaza `SELECT * FROM pragma_writable_schema` (capa 3) y `PRAGMA table_info(pedidos)` como sentencia (capa 2) |
+| Los errores que produce la propia seguridad tienen mensaje propio: "not authorized", "attempt to write a readonly database" y "too many attached databases" → "Solo se permiten consultas de lectura"; "string or blob too big" → límite de tamaño | El modelo entiende por qué se rechazó la consulta y no reintenta a ciegas |
+| Límites: SQL de hasta 10.000 caracteres; 200 filas; 2 s; 1 MB por valor; 500 caracteres por celda; 50 columnas y 50.000 caracteres en total por resultado. Lo que se trunca se indica en el resultado | Resultados acotados y legibles para el modelo, y consultas que no pueden colgar el servidor |
+| SQLite 3.37 o posterior, con un test que falla con un mensaje claro si es menor | Las tablas usan `STRICT`, que existe desde 3.37 |
+| Dinero en centavos enteros, sin descuentos: una venta es `cantidad × precio_unitario_centavos`, y solo cuentan los pedidos completados | Sin errores de redondeo de `REAL`; `precio_unitario_centavos` ya es el precio real de la venta |
+| Un solo cliente de la base de ejemplo tiene una nota hostil (una instrucción escondida), documentada en el README y usada en los tests | Demuestra la capa 6 con datos reales de la demo, no solo en los tests |
+| La demo se hace en modo manual de permisos | El servidor solo controla lo que pasa por él: una instrucción escondida en los datos podría intentar usar otras herramientas del cliente, como la terminal de Claude Code |
+| ruff: `ruff check` y `ruff format --check` en la CI | Estilo uniforme sin discutirlo en cada revisión |
 
 ## Seguridad: lo más importante del proyecto
 
@@ -78,4 +91,7 @@ Cada capa tiene tests que intentan romperla.
 
 ## Comandos
 
-Se completan en la fase 1.
+- Entorno: `python3.12 -m venv .venv && source .venv/bin/activate && pip install -e ".[dev]"`
+- Tests: `pytest`
+- Lint: `ruff check .`
+- Formato: `ruff format .` (la CI corre `ruff format --check .`)
