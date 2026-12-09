@@ -11,17 +11,23 @@ indicado.
 Todo ejecutar_consulta (abrir, ejecutar y cerrar) corre en un solo hilo: una
 conexión de sqlite3 no se puede usar desde otro hilo.
 
-Los errores salen tal como los producen la validación o SQLite: la capa 5 los
-traduce a mensajes claros.
+ejecutar_consulta deja salir los errores tal como los producen la validación o
+SQLite. consultar es la entrada pública: la misma consulta, con los errores
+traducidos a mensajes claros (capa 5).
 """
 
+import logging
+import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
 from mcp_analyst.conexion import abrir_conexion_segura
-from mcp_analyst.validacion import validar_consulta
+from mcp_analyst.errores import MENSAJE_INTERNO, ConsultaFallida, traducir_error
+from mcp_analyst.validacion import ConsultaRechazada, validar_consulta
+
+logger = logging.getLogger(__name__)
 
 LIMITE_FILAS = 200
 LIMITE_COLUMNAS = 50
@@ -48,6 +54,29 @@ class Resultado:
     columnas_omitidas: int
     nombres_truncados: tuple[int, ...]
     celdas_truncadas: tuple[tuple[int, int], ...]
+
+
+def consultar(ruta: Path, sql: str) -> Resultado:
+    """Ejecuta una consulta de lectura. Solo lanza ConsultaFallida.
+
+    El mensaje de ConsultaFallida es para el modelo: claro, sin rutas
+    internas ni trazas. El mensaje de SQLite, que puede traer datos de la
+    base, va aparte, en detalle_sqlite. El resto (la ruta de la base, el
+    error original y la traza) va al registro, que sale por stderr: en stdio,
+    stdout es el canal del protocolo.
+    """
+    try:
+        return ejecutar_consulta(ruta, sql)
+    except ConsultaRechazada as error:
+        # Los mensajes del validador son nuestros: claros y sin datos.
+        logger.info("Consulta rechazada por la validación: %s", error)
+        raise ConsultaFallida(str(error)) from None
+    except (sqlite3.Error, MemoryError) as error:
+        logger.warning("La consulta falló en SQLite (base: %s): %r", ruta, error)
+        raise traducir_error(error) from None
+    except Exception:
+        logger.exception("Error inesperado en una consulta (base: %s)", ruta)
+        raise ConsultaFallida(MENSAJE_INTERNO) from None
 
 
 def ejecutar_consulta(ruta: Path, sql: str) -> Resultado:
