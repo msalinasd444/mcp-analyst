@@ -10,7 +10,10 @@ readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
 authors = [{ name = "Martín Salinas de la Jara" }]
-dependencies = []
+dependencies = ["mcp==2.3.0"]
+
+[project.scripts]
+mcp-analyst = "mcp_analyst.servidor:main"
 
 [project.optional-dependencies]
 dev = [
