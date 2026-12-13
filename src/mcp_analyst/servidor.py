@@ -355,11 +355,20 @@ def main(argv: list[str] | None = None) -> int:
     )
     ruta = Path(argumentos.db).resolve()
     # Una consulta real, no solo abrir la conexión: un archivo que no es una
-    # base se abre sin error y falla recién en la primera consulta.
+    # base se abre sin error y falla recién en la primera consulta. Y un
+    # archivo vacío es una base válida sin tablas: lo más probable es que la
+    # ruta esté mal.
     try:
-        consultar(ruta, CONSULTA_DE_TABLAS)
+        tablas = consultar(ruta, CONSULTA_DE_TABLAS)
     except ConsultaFallida as error:
         print(f"No se pudo leer la base {ruta}: {error}", file=sys.stderr)
+        return 1
+    if not tablas.filas:
+        print(
+            f"La base {ruta} no tiene ninguna tabla. Revisa que la ruta sea la "
+            "correcta.",
+            file=sys.stderr,
+        )
         return 1
     logger.info("Sirviendo la base %s", ruta)
     crear_servidor(ruta).run()
