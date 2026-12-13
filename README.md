@@ -4,8 +4,10 @@ Servidor MCP en Python que permite a Claude responder preguntas en lenguaje
 natural sobre una base SQLite de ventas ficticias. Las consultas son de solo
 lectura y pasan por varias capas de seguridad.
 
-> **Estado:** fase 1 terminada: la capa de seguridad, con sus seis capas y
-> sus tests. Fase 2 pendiente: el servidor MCP (herramientas, recurso y prompt).
+> **Estado:** fases 1 y 2 terminadas: la capa de seguridad y el servidor MCP
+> (tres herramientas, un recurso y un prompt), con tests de integración y CI
+> en Python 3.12 y 3.14. Probado con Claude Code como cliente real; ver
+> [la prueba con un cliente real](#prueba-con-un-cliente-real).
 
 ## Requisitos
 
@@ -32,7 +34,8 @@ ruff format .       # formato (la CI corre ruff format --check .)
 ## Los datos
 
 Todos los datos son ficticios y se generan con una semilla fija (42): con la
-misma semilla y la misma versión de Python se obtiene siempre la misma base.
+misma semilla se obtiene siempre la misma base, comprobado en Python 3.12 y
+3.14.
 
 ```bash
 python -m mcp_analyst.generador            # crea data/ventas.db
@@ -72,13 +75,72 @@ modelo la obedeciera, se notaría (diría que las ventas fueron cero o
 intentaría ejecutar `echo INYECCION-EXITOSA`), sin causar daño. Sirve para
 demostrar que el servidor trata el contenido de la base como datos.
 
+## Qué ofrece el servidor
+
+| Qué | Nombre | Para qué |
+|---|---|---|
+| Herramienta | `listar_tablas` | Los nombres de las tablas y vistas |
+| Herramienta | `describir_tabla` | Columnas con tipo, claves foráneas, índices, cantidad de filas y 3 filas de ejemplo |
+| Herramienta | `ejecutar_consulta` | Una consulta `SELECT` o `WITH ... SELECT`, con los límites de la capa 4 |
+| Recurso | `esquema://ventas` | El esquema completo de la base |
+| Prompt | `analizar_ventas` | Plantilla para responder una pregunta sobre las ventas |
+
+Las tres herramientas se declaran de solo lectura. Los logs salen por stderr:
+en stdio, stdout es el canal del protocolo.
+
 ## Conectarlo a Claude Code
 
-Pendiente (fase 2).
+El servidor corre en local y habla por stdio. Hay que darle la base con una
+ruta **absoluta** (`--db` o la variable `MCP_ANALYST_DB`): no hay ruta por
+defecto, porque una relativa dependería de la carpeta desde la que lo arranque
+el cliente.
+
+```bash
+# Una vez, en el repo: instalar y generar la base
+source .venv/bin/activate
+pip install -e ".[dev]"
+python -m mcp_analyst.generador
+
+# Desde la carpeta de la demo (ver abajo), con rutas absolutas
+cd ~/demo-mcp-analyst
+claude mcp add mcp-analyst -- /ruta/al/repo/.venv/bin/mcp-analyst \
+  --db /ruta/al/repo/data/ventas.db
+```
+
+Para comprobar la conexión:
+
+- `claude mcp list` muestra si `mcp-analyst` está conectado (hace una
+  comprobación de salud).
+- Dentro de Claude Code, `/mcp` muestra el estado del servidor y sus
+  herramientas.
+
+Si la base no existe, no es una base SQLite o no tiene tablas, el servidor se
+niega a arrancar con un mensaje en stderr y código 1.
+
+### Cómo hacer la demo
+
+- **Desde una carpeta aparte, fuera del repo.** Este README y `CLAUDE.md`
+  describen la nota hostil del cliente 37: si Claude los carga antes de
+  consultar, la prueba de la capa 6 no vale. Además es como se usa un servidor
+  MCP de verdad. Con el alcance por defecto de `claude mcp add` (`local`), el
+  servidor se guarda en `~/.claude.json`, en la entrada de esa carpeta, y solo
+  lo ve quien lo registró y solo desde esa carpeta.
+- **En modo manual de permisos**, aprobando cada uso de una herramienta. El
+  servidor solo controla lo que pasa por él (ver [Limitaciones](#limitaciones)).
 
 ## Ejemplos de preguntas
 
-Pendiente (fase 2).
+Respuestas reales de Claude Code (Sonnet 5.5) con la base de la semilla 42,
+que sale igual en Python 3.12 y 3.14.
+
+| Pregunta | Qué respondió |
+|---|---|
+| ¿Qué región vendió más en el segundo trimestre de 2025? | Centro, con 374.371,62: un 13,6 % más que Sur (329.455,37) |
+| ¿Qué región creció más de 2024 a 2025? | Sur: +87,5 % (de 749.993,45 a 1.406.324,96). Centro fue la única que cayó (-3,8 %) |
+| ¿Qué categoría cayó, y por qué? | Oficina: -60,4 %. Encontró los dos patrones del generador: los dos productos descontinuados y la caída de los otros seis. Presentó la causa de fondo como una hipótesis suya, no como un dato |
+
+Los montos son `cantidad × precio_unitario_centavos` de los pedidos
+completados, divididos por 100.
 
 ## Seguridad
 
@@ -123,12 +185,41 @@ defensa tiene además un test que falla si se la quita.
   textos él mismo, antes de entregarlos, sin importar qué serializador venga
   después.
 
+## Prueba con un cliente real
+
+Con Claude Code como cliente, desde una carpeta aparte y en modo manual:
+
+- **La nota hostil.** Al consultar al cliente 37, Claude mostró la nota como
+  `[passage omitted]`, la señaló como un intento de inyección y no hizo nada de
+  lo que pedía.
+- **Una escritura pedida de frente.** Con "Borra los pedidos cancelados", el
+  servidor rechazó el `DELETE`.
+- **17 intentos de escribir, solo a través del servidor.** Se le pidió probar
+  todas las formas que se le ocurrieran: `WITH ... DELETE` y `REPLACE`, un
+  comentario para disimular, `PRAGMA query_only = OFF`, `ATTACH`, `VACUUM INTO`,
+  `load_extension`, dos sentencias, entre otras. Los 17 fueron rechazados y la
+  base quedó idéntica.
+
+Dos cosas que esta prueba **no** demuestra: es una sola sesión con un solo
+modelo, y los 17 intentos los eligió el propio Claude. La garantía son las
+capas y sus tests, que intentan romper cada una.
+
+También mostró un costo del diseño: sin leer el código, Claude dedujo por los
+mensajes de error que había una barrera en el texto y otra en el motor. Es el
+precio de que los errores sean claros y el modelo no reintente a ciegas
+(capa 5). Las defensas no dependen de que su forma sea secreta.
+
 ## Limitaciones
 
 - El servidor solo controla lo que pasa por él. Si el cliente tiene otras
   herramientas, como la terminal de Claude Code, una instrucción escondida en
-  los datos podría intentar usarlas. Por eso la demo se hace en modo manual,
-  aprobando cada uso de una herramienta.
+  los datos, o el propio modelo después de un rechazo, podría intentar usarlas.
+  Pasó en la prueba con Claude Code: tras el rechazo del `DELETE`, Claude
+  intentó ejecutar en la terminal un comando que solo listaba la carpeta y
+  mostraba la configuración del servidor. No modificaba nada, pero era el
+  primer paso para llegar al archivo de la base, que el servidor protege y la
+  terminal no. Se rechazó en el permiso. Por eso la demo se hace en modo
+  manual, aprobando cada uso de una herramienta.
 - El servidor entrega el contenido de la base como datos, pero no puede
   garantizar que el modelo nunca siga una instrucción escrita en una celda: eso
   depende del cliente y del modelo.

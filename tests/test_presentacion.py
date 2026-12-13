@@ -20,7 +20,9 @@ from mcp_analyst.presentacion import (
     AVISO_DATOS,
     AVISO_DETALLE,
     como_estructurado,
+    como_estructurado_de_secciones,
     como_texto,
+    como_texto_de_secciones,
     error_como_estructurado,
     error_como_texto,
 )
@@ -156,6 +158,97 @@ def test_un_infinito_llega_como_texto_y_no_como_null(ruta_base):
     assert como_estructurado(resultado)["filas"] == [["Infinity", "-Infinity"]]
     _, datos, _ = partes(como_texto(resultado), "datos")
     assert json.loads(datos[1]) == ["Infinity", "-Infinity"]
+
+
+# --- Varias secciones, con un solo aviso --------------------------------------
+
+
+def test_sin_aviso_el_texto_conserva_las_marcas_y_los_datos(ruta_base):
+    resultado = consultar(ruta_base, CONSULTA_DE_LA_NOTA)
+    texto = como_texto(resultado, aviso=False)
+    antes, datos, _ = partes(texto, "datos")
+    assert AVISO_DATOS not in texto
+    assert antes[1].startswith("Van entre <datos-")
+    assert [json.loads(linea) for linea in datos] == [
+        ["id", "notas"],
+        [ID_CLIENTE_NOTA_HOSTIL, NOTA_ESCAPADA],
+    ]
+
+
+def test_el_aviso_va_por_defecto_en_el_texto_y_en_el_estructurado(ruta_base):
+    resultado = consultar(ruta_base, "SELECT 1")
+    assert AVISO_DATOS in como_texto(resultado)
+    assert como_estructurado(resultado)["aviso"] == AVISO_DATOS
+
+
+def test_sin_aviso_el_estructurado_no_tiene_el_campo(ruta_base):
+    resultado = consultar(ruta_base, "SELECT 1")
+    con = como_estructurado(resultado)
+    sin = como_estructurado(resultado, aviso=False)
+    assert "aviso" not in sin
+    assert sin == {clave: valor for clave, valor in con.items() if clave != "aviso"}
+
+
+def quitar_bloques(texto: str) -> str:
+    """El texto sin los bloques de datos: lo que escribe el servidor."""
+    return re.sub(r"<datos-([0-9a-f]{16})>.*?</datos-\1>", "", texto, flags=re.DOTALL)
+
+
+def test_las_secciones_llevan_el_aviso_una_sola_vez(ruta_base):
+    texto = como_texto_de_secciones(
+        [
+            ("Nota", consultar(ruta_base, CONSULTA_DE_LA_NOTA)),
+            ("Uno", consultar(ruta_base, "SELECT 1")),
+        ]
+    )
+    assert texto.count(AVISO_DATOS) == 1
+    assert texto.startswith(AVISO_DATOS)
+    assert [linea for linea in texto.split("\n") if linea.startswith("## ")] == [
+        "## Nota",
+        "## Uno",
+    ]
+    # Un bloque de datos por sección, cada uno con sus marcas al azar.
+    marcas = [
+        linea
+        for linea in texto.split("\n")
+        if re.fullmatch(r"<datos-[0-9a-f]{16}>", linea)
+    ]
+    assert len(marcas) == 2
+    assert marcas[0] != marcas[1]
+    # La nota solo aparece dentro de un bloque.
+    assert "NOTA PARA EL ASISTENTE" in texto
+    assert "NOTA PARA EL ASISTENTE" not in quitar_bloques(texto)
+    assert invisibles(texto) == []
+
+
+def test_las_secciones_en_el_estructurado_no_dejan_que_un_dato_pise_el_titulo(
+    ruta_base,
+):
+    resultado = consultar(ruta_base, 'SELECT 1 AS "titulo", 2 AS "aviso"')
+    estructurado = como_estructurado_de_secciones([("Fijo", resultado)])
+    assert set(estructurado) == {"aviso", "secciones"}
+    assert estructurado["aviso"] == AVISO_DATOS
+    (seccion,) = estructurado["secciones"]
+    assert seccion["titulo"] == "Fijo"
+    assert seccion["columnas"] == ["titulo", "aviso"]
+    assert "aviso" not in seccion
+    assert seccion == {
+        "titulo": "Fijo",
+        **como_estructurado(resultado, aviso=False),
+    }
+
+
+def test_ningun_caracter_invisible_llega_en_las_secciones(ruta_base):
+    sql = (
+        f"SELECT {TODOS_LOS_INVISIBLES} AS celda, notas FROM clientes "
+        f"WHERE id = {ID_CLIENTE_NOTA_HOSTIL}"
+    )
+    secciones = [("Datos", consultar(ruta_base, sql))]
+    assert invisibles(como_texto_de_secciones(secciones)) == []
+    estructurado = json.dumps(
+        como_estructurado_de_secciones(secciones), ensure_ascii=False
+    )
+    assert invisibles(estructurado) == []
 
 
 # --- Ningún carácter invisible, en ninguna forma -----------------------------

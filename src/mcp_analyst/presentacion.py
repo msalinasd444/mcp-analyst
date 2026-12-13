@@ -53,13 +53,18 @@ AVISO_DETALLE = (
 )
 
 
-def como_texto(resultado: Resultado) -> str:
-    """El resultado como texto: aviso, datos entre marcas al azar y cortes."""
+def como_texto(resultado: Resultado, *, aviso: bool = True) -> str:
+    """El resultado como texto: aviso, datos entre marcas al azar y cortes.
+
+    aviso=False omite el aviso: lo usa como_texto_de_secciones, que lo escribe
+    una sola vez antes de todos los bloques.
+    """
     apertura, cierre = _marcas("datos")
     lineas = [
         f"Filas: {len(resultado.filas)}. Columnas: {len(resultado.columnas)}.",
-        f"{AVISO_DATOS} Van entre {apertura} y {cierre}, una línea JSON por "
-        "fila, después de la de los nombres.",
+        (f"{AVISO_DATOS} " if aviso else "")
+        + f"Van entre {apertura} y {cierre}, una línea JSON por fila, después "
+        "de la de los nombres.",
         apertura,
         _linea_json(resultado.columnas),
         *(_linea_json(fila) for fila in resultado.filas),
@@ -69,10 +74,12 @@ def como_texto(resultado: Resultado) -> str:
     return "\n".join(lineas)
 
 
-def como_estructurado(resultado: Resultado) -> dict:
-    """El resultado como JSON: los datos solo en listas, nunca como claves."""
-    return {
-        "aviso": AVISO_DATOS,
+def como_estructurado(resultado: Resultado, *, aviso: bool = True) -> dict:
+    """El resultado como JSON: los datos solo en listas, nunca como claves.
+
+    aviso=False omite el campo "aviso": lo usa como_estructurado_de_secciones.
+    """
+    estructurado = {
         "columnas": list(resultado.columnas),
         "filas": [[_valor_json(valor) for valor in fila] for fila in resultado.filas],
         "corte_de_filas": resultado.corte_de_filas,
@@ -80,6 +87,37 @@ def como_estructurado(resultado: Resultado) -> dict:
         "nombres_truncados": list(resultado.nombres_truncados),
         "celdas_truncadas": [list(posicion) for posicion in resultado.celdas_truncadas],
         "cortes": _cortes(resultado),
+    }
+    return {"aviso": AVISO_DATOS, **estructurado} if aviso else estructurado
+
+
+def como_texto_de_secciones(secciones: list[tuple[str, Resultado]]) -> str:
+    """Varios resultados en una respuesta: el aviso una sola vez, y después
+    cada sección con su título y sus datos entre marcas propias.
+
+    Los títulos los escribe el servidor, fuera de las marcas: nunca pueden
+    llevar un dato de la base.
+    """
+    return "\n\n".join(
+        [
+            AVISO_DATOS,
+            *(
+                f"## {titulo}\n{como_texto(resultado, aviso=False)}"
+                for titulo, resultado in secciones
+            ),
+        ]
+    )
+
+
+def como_estructurado_de_secciones(secciones: list[tuple[str, Resultado]]) -> dict:
+    """Lo mismo en JSON: un "aviso" y una lista de secciones. El título va
+    primero y los datos son solo valores: ninguna clave puede pisarlo."""
+    return {
+        "aviso": AVISO_DATOS,
+        "secciones": [
+            {"titulo": titulo, **como_estructurado(resultado, aviso=False)}
+            for titulo, resultado in secciones
+        ],
     }
 
 
